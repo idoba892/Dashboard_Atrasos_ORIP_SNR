@@ -227,14 +227,19 @@ body:not(.admin) .admin-only,body:not(.admin) #srcbox,body:not(.admin) #reset{di
     <div class="tw"><table id="ctbl"></table></div>
   </section>
 
-  <section class="sec">
-    <div class="thead">
-      <div><h2>Calificadores por oficina y fecha de reporte</h2><div class="sub" id="ccsub"></div></div>
-      <div class="seg" id="ccseg"><button data-m="ofi" class="on">Por oficina</button><button data-m="fec">Por fecha</button></div>
-    </div>
-    <div class="chartbox tall"><canvas id="c8"></canvas></div>
-    <div class="empty-note" id="ccnote"></div>
-  </section>
+  <div class="row r2">
+    <section class="sec cool">
+      <h2>Calificadores por fecha</h2>
+      <div class="sub" id="ccsub"></div>
+      <div class="chartbox tall"><canvas id="c8"></canvas></div>
+      <div class="empty-note" id="ccnote"></div>
+    </section>
+    <section class="sec">
+      <h2>Calificadores por oficina</h2>
+      <div class="sub" id="cosub"></div>
+      <div class="chartbox tall"><canvas id="c9"></canvas></div>
+    </section>
+  </div>
 
   <div class="row r2">
     <section class="sec cool">
@@ -881,7 +886,8 @@ $('pubbtn').addEventListener('click',async()=>{
 });
 
 /* ---------- calificadores (hoja 2): tabla, gráfico y exportación ---------- */
-const CT = [{k:'OFICINA',n:'Oficina',l:1},{k:'NOMBRE',n:'Calificador',l:1},{k:'FECHA',n:'Fecha reporte',l:1},...CALCOLS];
+const CALVIS = CALCOLS.filter(c=>!['REDIRECCIONADOS','SUSP_TEMP','SUSP_PREV'].includes(c.k));
+const CT = [{k:'OFICINA',n:'Oficina',l:1},{k:'NOMBRE',n:'Calificador',l:1},{k:'FECHA',n:'Fecha reporte',l:1},...CALVIS];
 const CT_TXT = ['OFICINA','NOMBRE','FECHA'];
 S.cs = {k:'OFICINA',dir:1}; S.cq = ''; S.cc = 'ofi';
 function califView(d){
@@ -901,8 +907,8 @@ function renderCalTable(d){
     body=`<tbody><tr><td class="l" colspan="${CT.length}" style="padding:18px;color:var(--muted)">${all.length?'Ningún calificador coincide con la búsqueda.':'La hoja de calificadores no tiene datos para esta fecha. Se actualiza al publicar la matriz.'}</td></tr></tbody>`;
   }else{
     body=`<tbody>`+rows.map(r=>`<tr class="${r.OFICINA===S.office?'sel':''}"><td class="l off" data-o="${esc(r.OFICINA)}">${esc(r.OFICINA)}</td><td class="l">${esc(r.NOMBRE)}</td><td class="l">${fdate(r.FECHA)}</td>`+
-      CALCOLS.map(c=>`<td class="${r[c.k]?'':'zero'}">${fmt(r[c.k])}</td>`).join('')+`</tr>`).join('')+`</tbody>`;
-    foot=`<tfoot><tr><td class="l" colspan="3">Total · ${fmt(califCount(rows))} calificadores</td>`+CALCOLS.map(c=>`<td>${fmt(sumOf(rows,c.k))}</td>`).join('')+`</tr></tfoot>`;
+      CALVIS.map(c=>`<td class="${r[c.k]?'':'zero'}">${fmt(r[c.k])}</td>`).join('')+`</tr>`).join('')+`</tbody>`;
+    foot=`<tfoot><tr><td class="l" colspan="3">Total · ${fmt(califCount(rows))} calificadores</td>`+CALVIS.map(c=>`<td>${fmt(sumOf(rows,c.k))}</td>`).join('')+`</tr></tfoot>`;
   }
   $('ctbl').innerHTML=head+body+foot;
   $('ctbl').querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{ const k=th.dataset.k; if(S.cs.k===k) S.cs.dir*=-1; else S.cs={k,dir:CT_TXT.includes(k)?1:-1}; renderCalTable(curDate()); });
@@ -927,36 +933,31 @@ const barEndLabels={id:'bel',afterDatasetsDraw(chart){
   chart.getDatasetMeta(0).data.forEach((bar,i)=>ctx.fillText(fmt(chart.data.datasets[0].data[i]),bar.x+6,bar.y));
   ctx.restore();
 }};
-$('ccseg').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; S.cc=b.dataset.m; renderCalChart(curDate()); });
 function renderCalChart(d){
-  $('ccseg').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===S.cc));
-  const cnt=rows=>{ const m=new Map(); rows.forEach(r=>{ if(!m.has(r.OFICINA)) m.set(r.OFICINA,new Set()); m.get(r.OFICINA).add(r.NOMBRE); }); return m; };
-  const now=[...cnt(califAt(d))].map(([o,s])=>[o,s.size]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'es'));
-  if(!now.length){
-    if(charts.c8){ charts.c8.destroy(); delete charts.c8; }
-    $('ccsub').textContent=`Sin información de calificadores para el ${fdate(d)}`;
+  const cds=[...new Set(calif.map(r=>r.FECHA))].sort(), sel=S.office!=='ALL'?S.office:null;
+  if(!cds.length){
+    ['c8','c9'].forEach(k=>{ if(charts[k]){ charts[k].destroy(); delete charts[k]; } });
+    $('ccsub').textContent='Sin información de calificadores'; $('cosub').textContent='';
     $('ccnote').textContent='Los datos aparecen cuando la matriz publicada incluye la hoja de calificadores.'; return;
   }
-  $('ccnote').textContent='';
-  const sel=S.office!=='ALL'?S.office:null;
-  if(S.cc==='ofi'){
-    let list=now.slice(0,15); if(sel && !list.some(x=>x[0]===sel)){ const x=now.find(y=>y[0]===sel); if(x) list.push(x); }
-    $('ccsub').textContent=`Cantidad de calificadores en las 15 oficinas con más calificadores · ${fdate(d)} · clic en una barra para filtrar`;
-    mk('c8',{type:'bar',plugins:[barEndLabels],data:{labels:list.map(x=>x[0]),datasets:[{label:'Calificadores',data:list.map(x=>x[1]),backgroundColor:list.map(x=>x[0]===sel?'#f08a5d':'#5b6fd6'),borderRadius:3,barThickness:18}]},
-      options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:30}},
-        plugins:{legend:{display:false},bel:{on:true},tooltip:{callbacks:{label:c=>` ${fmt(c.parsed.x)} calificador${c.parsed.x===1?'':'es'}`}}},
-        scales:{x:{beginAtZero:true,grid,ticks:{precision:0,callback:v=>fmt(v)}},y:{grid:{display:false},ticks:{font:{size:11}}}},
-        onClick:(e,els)=>{ if(els.length) selectOffice(list[els[0].index][0]); }}});
-  }else{
-    const cds=[...new Set(calif.map(r=>r.FECHA))].sort();
-    let offs=now.slice(0,5).map(x=>x[0]); if(sel && !offs.includes(sel)) offs.push(sel);
-    const per=cds.map(x=>cnt(califAt(x)));
-    $('ccsub').textContent=`Calificadores por fecha de reporte · 5 oficinas con más calificadores${sel&&!now.slice(0,5).some(x=>x[0]===sel)?' + oficina seleccionada':''}`;
-    mk('c8',{type:'bar',data:{labels:cds.map(fdate),datasets:offs.map((o,i)=>({label:o,data:per.map(m=>m.has(o)?m.get(o).size:0),backgroundColor:o===sel?'#f08a5d':TOP_COLORS[i%TOP_COLORS.length],borderRadius:3,maxBarThickness:46}))},
-      options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
-        plugins:{legend:{position:'bottom',labels:{boxWidth:10,boxHeight:10,usePointStyle:true,pointStyle:'rect'}},tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${fmt(c.parsed.y)}`}}},
-        scales:{x:{grid:{display:false}},y:{beginAtZero:true,grid,ticks:{precision:0,callback:v=>fmt(v)}}}}});
-  }
+  /* línea: cantidad de calificadores por fecha de reporte (nacional o de la oficina seleccionada) */
+  const vals=cds.map(x=>{ const rr=califAt(x); return califCount(sel?rr.filter(r=>r.OFICINA===sel):rr); });
+  $('ccsub').textContent = sel ? `Total de calificadores · ${sel}` : 'Total de calificadores a nivel nacional por fecha de reporte';
+  $('ccnote').textContent = cds.length<2 ? 'Hay una sola fecha con calificadores. Al publicar más fechas, la línea mostrará la evolución.' : '';
+  mk('c8',{type:'line',data:{labels:cds.map(fdate),datasets:[{label:'Calificadores',data:vals,borderColor:'#5b6fd6',backgroundColor:'rgba(91,111,214,.12)',fill:true,tension:.3,borderWidth:2.5,pointRadius:6,pointHoverRadius:8,pointBackgroundColor:'#5b6fd6',pointBorderColor:'#fff',pointBorderWidth:2}]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{...noLegend,tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${fmt(c.parsed.y)}`}}},
+      scales:{x:{grid:{display:false}},y:{beginAtZero:true,grid,ticks:{precision:0,callback:v=>fmt(v)}}}}});
+  /* barras: oficinas con más calificadores en la fecha seleccionada */
+  const m=new Map(); califAt(d).forEach(r=>{ if(!m.has(r.OFICINA)) m.set(r.OFICINA,new Set()); m.get(r.OFICINA).add(r.NOMBRE); });
+  const now=[...m].map(([o,s])=>[o,s.size]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'es'));
+  if(!now.length){ if(charts.c9){ charts.c9.destroy(); delete charts.c9; } $('cosub').textContent=`Sin información de calificadores para el ${fdate(d)}`; return; }
+  let list=now.slice(0,15); if(sel && !list.some(x=>x[0]===sel)){ const x=now.find(y=>y[0]===sel); if(x) list.push(x); }
+  $('cosub').textContent=`15 oficinas con más calificadores · ${fdate(d)} · clic en una barra para filtrar`;
+  mk('c9',{type:'bar',plugins:[barEndLabels],data:{labels:list.map(x=>x[0]),datasets:[{label:'Calificadores',data:list.map(x=>x[1]),backgroundColor:list.map(x=>x[0]===sel?'#f08a5d':'#5b6fd6'),borderRadius:3,barThickness:18}]},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,layout:{padding:{right:30}},
+      plugins:{legend:{display:false},bel:{on:true},tooltip:{callbacks:{label:c=>` ${fmt(c.parsed.x)} calificador${c.parsed.x===1?'':'es'}`}}},
+      scales:{x:{beginAtZero:true,grid,ticks:{precision:0,callback:v=>fmt(v)}},y:{grid:{display:false},ticks:{font:{size:11}}}},
+      onClick:(e,els)=>{ if(els.length) selectOffice(list[els[0].index][0]); }}});
 }
 
 function exportCalif(){
@@ -964,12 +965,12 @@ function exportCalif(){
   if(!all.length){ toast('No hay información de calificadores para la fecha seleccionada'); return; }
   const wb=XLSX.utils.book_new();
   const ws1=XLSX.utils.aoa_to_sheet([CT.map(c=>c.n),...rows.map(r=>CT.map(c=>c.k==='FECHA'?fdate(r.FECHA):r[c.k]))]);
-  ws1['!cols']=[{wch:38},{wch:38},{wch:14},...CALCOLS.map(()=>({wch:15}))];
+  ws1['!cols']=[{wch:38},{wch:38},{wch:14},...CALVIS.map(()=>({wch:15}))];
   XLSX.utils.book_append_sheet(wb,ws1,'Calificadores');
-  const m=new Map(); all.forEach(r=>{ const o=m.get(r.OFICINA)||{n:new Set()}; o.n.add(r.NOMBRE); CALCOLS.forEach(c=>o[c.k]=(o[c.k]||0)+r[c.k]); m.set(r.OFICINA,o); });
+  const m=new Map(); all.forEach(r=>{ const o=m.get(r.OFICINA)||{n:new Set()}; o.n.add(r.NOMBRE); CALVIS.forEach(c=>o[c.k]=(o[c.k]||0)+r[c.k]); m.set(r.OFICINA,o); });
   const res=[...m].sort((a,b)=>b[1].n.size-a[1].n.size||a[0].localeCompare(b[0],'es'));
-  const ws2=XLSX.utils.aoa_to_sheet([['Oficina','Cantidad de calificadores',...CALCOLS.map(c=>c.n)],...res.map(([o,v])=>[o,v.n.size,...CALCOLS.map(c=>v[c.k])])]);
-  ws2['!cols']=[{wch:38},{wch:24},...CALCOLS.map(()=>({wch:15}))];
+  const ws2=XLSX.utils.aoa_to_sheet([['Oficina','Cantidad de calificadores',...CALVIS.map(c=>c.n)],...res.map(([o,v])=>[o,v.n.size,...CALVIS.map(c=>v[c.k])])]);
+  ws2['!cols']=[{wch:38},{wch:24},...CALVIS.map(()=>({wch:15}))];
   XLSX.utils.book_append_sheet(wb,ws2,'Resumen por oficina');
   const cds=[...new Set(calif.map(r=>r.FECHA))].sort(), offs=[...new Set(calif.map(r=>r.OFICINA))].sort((a,b)=>a.localeCompare(b,'es'));
   const pv=cds.map(x=>{ const mm=new Map(); califAt(x).forEach(r=>{ if(!mm.has(r.OFICINA)) mm.set(r.OFICINA,new Set()); mm.get(r.OFICINA).add(r.NOMBRE); }); return mm; });
